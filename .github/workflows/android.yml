@@ -17,6 +17,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract Android project
+        run: |
+          unzip -o Mini3D-Engine-GitHub-Ready.zip -d extracted
+          echo "Project extracted"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -29,12 +34,12 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle -p extracted/miniengine_repo assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mini3D-Engine-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Mini3D-Engine-APK
+          path: extracted/miniengine_repo/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 140
