@@ -1,5 +1,5 @@
 
-name: Build Mini3D Engine APK
+name: Build Android APK
 
 on:
   workflow_dispatch:
@@ -18,19 +18,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 34
-        run: |
-          sdkmanager "platforms;android-34" \
-            "build-tools;34.0.0"
 
       - name: Extract project ZIP
         shell: bash
@@ -41,43 +33,43 @@ jobs:
             -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
+            echo "ERROR: No ZIP file found!"
             exit 1
           fi
 
-          mkdir -p extracted
-          unzip -oq "$ZIP_FILE" -d extracted
+          echo "Found ZIP: $ZIP_FILE"
 
-      - name: Locate Android project
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+
+      - name: Find Gradle project
         shell: bash
         run: |
           set -e
 
-          PROJECT_DIR=$(find extracted \
-            -type f -name settings.gradle.kts \
-            -print -quit | xargs dirname)
+          GRADLEW=$(find extracted -type f \
+            -name gradlew | head -n 1)
 
-          if [ -z "$PROJECT_DIR" ] || \
-             [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: Android project not found"
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: Gradle wrapper not found!"
+            echo "The ZIP must contain an Android Gradle project."
             exit 1
           fi
 
+          PROJECT_DIR=$(dirname "$GRADLEW")
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Install Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+          chmod +x "$GRADLEW"
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mini3D-Engine-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          name: Android-APK
+          path: extracted/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
