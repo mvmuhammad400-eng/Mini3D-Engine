@@ -1,5 +1,5 @@
 
-name: Mini3D APK Builder - Diagnostic
+name: Mini3D Engine APK Builder
 
 on:
   workflow_dispatch:
@@ -27,21 +27,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34
         run: |
-          set -e
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-            -name sdkmanager -type f | head -n 1)
-
-          yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses || true
-
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
 
       - name: Extract project ZIP
+        shell: bash
         run: |
           set -e
           ZIP=$(find . -type f -iname "*.zip" \
@@ -51,24 +48,58 @@ jobs:
           mkdir -p extracted
           unzip -oq "$ZIP" -d extracted
 
-      - name: Locate Android project
+      - name: Find Android project
+        shell: bash
         run: |
           set -e
-          SETTINGS=$(find extracted -name settings.gradle.kts \
-            -type f | head -n 1)
 
-          test -n "$SETTINGS"
+          SETTINGS=$(find extracted -type f \
+            \( -name settings.gradle.kts \
+            -o -name settings.gradle \) | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "Android Gradle settings file not found"
+            exit 1
+          fi
+
           PROJECT=$(dirname "$SETTINGS")
-          test -f "$PROJECT/app/build.gradle.kts"
+
+          if [ ! -d "$PROJECT/app" ]; then
+            echo "Android app module not found"
+            exit 1
+          fi
 
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
-      - name: Install Gradle 8.7
+      - name: FIX - Enable AndroidX
+        shell: bash
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
+
+          touch gradle.properties
+
+          if grep -q '^android.useAndroidX=' gradle.properties; then
+            sed -i 's/^android.useAndroidX=.*/android.useAndroidX=true/' gradle.properties
+          else
+            echo 'android.useAndroidX=true' >> gradle.properties
+          fi
+
+          if grep -q '^android.enableJetifier=' gradle.properties; then
+            sed -i 's/^android.enableJetifier=.*/android.enableJetifier=true/' gradle.properties
+          else
+            echo 'android.enableJetifier=true' >> gradle.properties
+          fi
+
+          echo "AndroidX enabled:"
+          cat gradle.properties
+
+      - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build APK with full diagnostic log
+      - name: Build Debug APK
         shell: bash
         run: |
           set -o pipefail
@@ -77,16 +108,7 @@ jobs:
           gradle assembleDebug \
             --no-daemon \
             --stacktrace \
-            --console=plain \
-            --info 2>&1 | tee "$GITHUB_WORKSPACE/build-debug.log"
-
-      - name: Upload diagnostic log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mini3D-Build-Error-Log
-          path: build-debug.log
-          if-no-files-found: warn
+            --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
       - name: Upload APK
         if: success()
@@ -95,3 +117,11 @@ jobs:
           name: Mini3D-Engine-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mini3D-Build-Log
+          path: build.log
+          if-no-files-found: warn
